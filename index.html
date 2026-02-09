@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RPG Mago Mobile V2</title>
+    <style>
+        /* RESET E ESTRUTURA BÁSICA */
+        * { box-sizing: border-box; touch-action: none; user-select: none; -webkit-user-select: none; }
+        body {
+            margin: 0; padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            width: 100vw; height: 100vh;
+        }
+
+        /* CANVAS (JOGO) */
+        canvas {
+            display: block;
+            background: #121212; /* Cor do chão */
+        }
+
+        /* INTERFACE (HUD) - Topo */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%;
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .bar-container {
+            display: flex; flex-direction: column; gap: 5px; width: 35%;
+        }
+
+        .bar-bg {
+            width: 100%; height: 12px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid rgba(0,0,0,0.5);
+        }
+
+        .bar-fill { height: 100%; transition: width 0.2s; }
+        #hp-fill { background: #ff3b3b; width: 100%; }
+        #mp-fill { background: #3b82ff; width: 100%; }
+        
+        #score-box {
+            font-size: 18px; font-weight: bold; color: #ffd700;
+            text-shadow: 1px 1px 2px black;
+            text-align: center;
+        }
+
+        /* TELA DE MENU / GAME OVER */
+        #overlay {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            z-index: 20;
+            text-align: center;
+        }
+        #overlay h1 { font-size: 2rem; color: #a29bfe; margin: 0 0 10px 0; }
+        #overlay p { color: #ccc; margin-bottom: 20px; font-size: 1rem; }
+        
+        button#start-btn {
+            background: linear-gradient(135deg, #6c5ce7, #a29bfe);
+            border: none; padding: 15px 40px;
+            color: white; font-size: 1.2rem; font-weight: bold;
+            border-radius: 50px; cursor: pointer;
+            box-shadow: 0 4px 15px rgba(108, 92, 231, 0.4);
+        }
+        button#start-btn:active { transform: scale(0.95); }
+
+        /* CONTROLES VIRTUAIS */
+        #controls {
+            position: absolute; bottom: 20px; left: 0; width: 100%;
+            height: 160px; /* Área fixa para controles */
+            display: flex; justify-content: space-between; align-items: flex-end;
+            padding: 0 30px;
+            pointer-events: none; /* Permite ver através */
+            z-index: 15;
+        }
+
+        /* JOYSTICK */
+        #joystick-zone {
+            width: 120px; height: 120px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            position: relative;
+            pointer-events: auto; /* Captura toque */
+            backdrop-filter: blur(2px);
+        }
+        #stick {
+            width: 50px; height: 50px;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        /* BOTÕES DE AÇÃO */
+        #skills {
+            display: flex; gap: 15px;
+            pointer-events: auto;
+            margin-bottom: 10px;
+        }
+
+        .skill-btn {
+            width: 70px; height: 70px;
+            border-radius: 50%;
+            border: 2px solid rgba(255,255,255,0.3);
+            display: flex; justify-content: center; align-items: center;
+            font-size: 24px; font-weight: bold;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .skill-btn:active { opacity: 0.7; transform: scale(0.95); }
+
+        /* Cores dos botões */
+        #btn-atk { background: radial-gradient(#ff7675, #d63031); } /* Vermelho */
+        #btn-thunder { background: radial-gradient(#ffeaa7, #fdcb6e); color: #333; } /* Amarelo */
+        #btn-heal { background: radial-gradient(#55efc4, #00b894); color: #004d40; } /* Verde */
+        
+        /* Ajustes para telas muito pequenas */
+        @media (max-height: 400px) {
+            #controls { height: 100px; padding: 0 10px; bottom: 10px; }
+            #joystick-zone { width: 90px; height: 90px; }
+            #stick { width: 40px; height: 40px; }
+            .skill-btn { width: 50px; height: 50px; font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="bar-container">
+            <div class="bar-bg"><div id="hp-fill" class="bar-fill"></div></div>
+            <div style="font-size: 12px; color: #ff7675;">VIDA</div>
+        </div>
+        
+        <div id="score-box">NVL 1</div>
+
+        <div class="bar-container" style="align-items: flex-end;">
+            <div class="bar-bg"><div id="mp-fill" class="bar-fill"></div></div>
+            <div style="font-size: 12px; color: #74b9ff;">MANA</div>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <h1>MAGO SUPREMO</h1>
+        <p>Sobreviva e derrote as formas malignas.</p>
+        <button id="start-btn" onclick="initGame()">JOGAR AGORA</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="controls">
+        <div id="joystick-zone">
+            <div id="stick"></div>
+        </div>
+        <div id="skills">
+            <div class="skill-btn" id="btn-thunder" onmousedown="useSkill('thunder')" ontouchstart="useSkill('thunder')">⚡</div>
+            <div class="skill-btn" id="btn-heal" onmousedown="useSkill('heal')" ontouchstart="useSkill('heal')">✚</div>
+            <div class="skill-btn" id="btn-atk" onmousedown="useSkill('fire')" ontouchstart="useSkill('fire')">🔥</div>
+        </div>
+    </div>
+
+<script>
+    // --- CONFIGURAÇÃO INICIAL ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Variáveis de Estado
+    let isRunning = false;
+    let frameCount = 0;
+    let score = 0;
+
+    // Ajuste de Tela (Responsivo)
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Voz
+    const synth = window.speechSynthesis;
+    function speak(txt) {
+        if(!synth) return;
+        const u = new SpeechSynthesisUtterance(txt);
+        u.lang = 'pt-BR';
+        u.volume = 1;
+        u.rate = 1.2;
+        synth.speak(u);
+    }
+
+    // --- OBJETOS DO JOGO ---
+    const player = {
+        x: 0, y: 0,
+        radius: 15, // Tamanho fixo desenhado
+        color: '#6c5ce7',
+        speed: 4,
+        maxHp: 100, hp: 100,
+        maxMp: 100, mp: 100,
+        level: 1,
+        dx: 0, dy: 0,
+        lastDirX: 1, lastDirY: 0 // Para mirar quando parado
+    };
+
+    let enemies = [];
+    let projectiles = [];
+    let particles = [];
+    let texts = [];
+
+    // --- CONTROLE JOYSTICK (TOUCH) ---
+    const joystickZone = document.getElementById('joystick-zone');
+    const stick = document.getElementById('stick');
+    let touchId = null;
+
+    joystickZone.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const touch = e.changedTouches[0];
+        touchId = touch.identifier;
+        moveStick(touch);
+    }, {passive: false});
+
+    joystickZone.addEventListener('touchmove', e => {
+        e.preventDefault();
+        for(let i=0; i<e.changedTouches.length; i++){
+            if(e.changedTouches[i].identifier === touchId) {
+                moveStick(e.changedTouches[i]);
+            }
+        }
+    }, {passive: false});
+
+    const resetStick = () => {
+        touchId = null;
+        stick.style.transform = `translate(-50%, -50%)`;
+        player.dx = 0;
+        player.dy = 0;
+    };
+    joystickZone.addEventListener('touchend', resetStick);
+    joystickZone.addEventListener('touchcancel', resetStick);
+
+    function moveStick(touch) {
+        const rect = joystickZone.getBoundingClientRect();
+        const centerX = rect.left + rect.width/2;
+        const centerY = rect.top + rect.height/2;
+        
+        let x = touch.clientX - centerX;
+        let y = touch.clientY - centerY;
+        const dist = Math.hypot(x, y);
+        const maxDist = rect.width/2;
+
+        // Limita o movimento do botão visual
+        if(dist > maxDist) {
+            const angle = Math.atan2(y, x);
+            x = Math.cos(angle) * maxDist;
+            y = Math.sin(angle) * maxDist;
+        }
+
+        stick.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+
+        // Normaliza vetor para movimento do player (-1 a 1)
+        player.dx = x / maxDist;
+        player.dy = y / maxDist;
+
+        // Atualiza última direção válida para atirar
+        if (Math.abs(player.dx) > 0.1 || Math.abs(player.dy) > 0.1) {
+            player.lastDirX = player.dx;
+            player.lastDirY = player.dy;
+        }
+    }
+
+    // Teclado para PC
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        keys[e.key] = true;
+        if(e.key === ' ') useSkill('fire');
+    });
+    window.addEventListener('keyup', e => {
+        keys[e.key] = false;
+        player.dx = 0; player.dy = 0; // Reset simples
+    });
+
+    // --- SISTEMA DE COMBATE ---
+    function useSkill(type) {
+        if(!isRunning) return;
+        
+        // Previne clique duplo rápido
+        if(type === 'fire' && player.mp >= 5) {
+            player.mp -= 5;
+            spawnProjectile(player.x, player.y, player.lastDirX, player.lastDirY, 'fire');
+            speak('Fogo');
+        } 
+        else if (type === 'thunder' && player.mp >= 30) {
+            player.mp -= 30;
+            spawnShockwave();
+            speak('Trovão');
+        }
+        else if (type === 'heal' && player.mp >= 20) {
+            player.mp -= 20;
+            player.hp = Math.min(player.hp + 40, player.maxHp);
+            spawnFloatingText(player.x, player.y - 30, "+HP", "#00b894");
+            createParticles(player.x, player.y, "#00b894", 10);
+            speak('Cura');
+        }
+        updateHUD();
+    }
+
+    function spawnProjectile(x, y, dx, dy, type) {
+        const mag = Math.hypot(dx, dy) || 1;
+        projectiles.push({
+            x: x, y: y,
+            vx: (dx/mag) * 10, vy: (dy/mag) * 10,
+            radius: 8, color: '#ff7675', damage: 25, life: 100
+        });
+    }
+
+    function spawnShockwave() {
+        // Efeito visual
+        createParticles(player.x, player.y, "#ffeaa7", 30);
+        // Dano em área
+        enemies.forEach(e => {
+            const d = Math.hypot(e.x - player.x, e.y - player.y);
+            if(d < 150) {
+                e.hp -= 100;
+                spawnFloatingText(e.x, e.y, "CRITICO!", "#ffeaa7");
+            }
+        });
+    }
+
+    // --- INICIALIZAÇÃO ---
+    function initGame() {
+        document.getElementById('overlay').style.display = 'none';
+        
+        // Centraliza player
+        player.x = canvas.width / 2;
+        player.y = canvas.height / 2;
+        player.hp = 100;
+        player.mp = 100;
+        player.level = 1;
+        score = 0;
+        
+        enemies = [];
+        projectiles = [];
+        particles = [];
+        texts = [];
+        
+        isRunning = true;
+        speak("A batalha começou.");
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameOver() {
+        isRunning = false;
+        document.getElementById('overlay').style.display = 'flex';
+        document.querySelector('#overlay h1').innerText = "FIM DE JOGO";
+        document.querySelector('#overlay p').innerText = `Você alcançou o Nível ${player.level}`;
+        document.getElementById('start-btn').innerText = "TENTAR DE NOVO";
+        speak("Você morreu.");
+    }
+
+    // --- GAME LOOP ---
+    function gameLoop() {
+        if(!isRunning) return;
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // 1. Atualizar Lógica
+        updatePlayer();
+        updateProjectiles();
+        updateEnemies();
+        updateParticles();
+        
+        // 2. Desenhar Tudo
+        drawEntities();
+        
+        // 3. Spawns e Regen
+        frameCount++;
+        if(frameCount % 10 === 0 && player.mp < player.maxMp) {
+            player.mp += 1; // Regen Mana rápido
+            updateHUD();
+        }
+        
+        // Dificuldade progressiva
+        let spawnRate = Math.max(30, 120 - (player.level * 5));
+        if(frameCount % spawnRate === 0) spawnEnemy();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    // --- ATUALIZAÇÕES ---
+    function updatePlayer() {
+        // PC Override
+        if(keys['w'] || keys['ArrowUp']) player.dy = -1;
+        if(keys['s'] || keys['ArrowDown']) player.dy = 1;
+        if(keys['a'] || keys['ArrowLeft']) player.dx = -1;
+        if(keys['d'] || keys['ArrowRight']) player.dx = 1;
+
+        player.x += player.dx * player.speed;
+        player.y += player.dy * player.speed;
+
+        // Paredes
+        if(player.x < player.radius) player.x = player.radius;
+        if(player.x > canvas.width - player.radius) player.x = canvas.width - player.radius;
+        if(player.y < player.radius) player.y = player.radius;
+        if(player.y > canvas.height - player.radius) player.y = canvas.height - player.radius;
+    }
+
+    function spawnEnemy() {
+        // Nasce nas bordas
+        const side = Math.floor(Math.random() * 4);
+        let x, y;
+        if(side === 0) { x = Math.random()*canvas.width; y = -30; } // Top
+        else if(side === 1) { x = canvas.width+30; y = Math.random()*canvas.height; } // Right
+        else if(side === 2) { x = Math.random()*canvas.width; y = canvas.height+30; } // Bottom
+        else { x = -30; y = Math.random()*canvas.height; } // Left
+
+        const type = Math.random();
+        let color = '#d63031'; // Vermelho (Padrão)
+        let hp = 30 + (player.level * 10);
+        let speed = 1.5 + (player.level * 0.1);
+        let size = 15;
+
+        // Boss chance
+        if(type > 0.9) {
+            color = '#636e72'; // Cinza (Tanque)
+            hp *= 3;
+            size = 25;
+            speed *= 0.7;
+        }
+
+        enemies.push({ x, y, hp, maxHp: hp, color, speed, size });
+    }
+
+    function updateEnemies() {
+        enemies.forEach((e, i) => {
+            // Perseguir player
+            const angle = Math.atan2(player.y - e.y, player.x - e.x);
+            e.x += Math.cos(angle) * e.speed;
+            e.y += Math.sin(angle) * e.speed;
+
+            // Colisão Player
+            const dist = Math.hypot(player.x - e.x, player.y - e.y);
+            if(dist < player.radius + e.size) {
+                if(frameCount % 20 === 0) {
+                    player.hp -= 10;
+                    spawnFloatingText(player.x, player.y, "-10", "red");
+                    updateHUD();
+                    if(player.hp <= 0) gameOver();
+                }
+            }
+        });
+        
+        // Remove mortos
+        enemies = enemies.filter(e => e.hp > 0);
+    }
+
+    function updateProjectiles() {
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+            let p = projectiles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life--;
+
+            // Colisão Inimigo
+            let hit = false;
+            enemies.forEach(e => {
+                if(!hit && Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.size) {
+                    e.hp -= p.damage;
+                    hit = true;
+                    createParticles(e.x, e.y, e.color, 5);
+                    spawnFloatingText(e.x, e.y, p.damage, "#fff");
+                    
+                    if(e.hp <= 0) {
+                        score += 50;
+                        checkLevelUp();
+                    }
+                }
+            });
+
+            if(hit || p.life <= 0 || p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+                projectiles.splice(i, 1);
+            }
+        }
+    }
+
+    function checkLevelUp() {
+        const req = player.level * 200;
+        if(score >= req) {
+            player.level++;
+            player.maxHp += 20;
+            player.hp = player.maxHp;
+            speak("Nível " + player.level);
+            spawnFloatingText(player.x, player.y - 50, "LEVEL UP!", "#ffd700");
+        }
+        updateHUD();
+    }
+
+    // --- VISUAL E PARTICULAS ---
+    function createParticles(x, y, color, count) {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x, y,
+                vx: (Math.random()-0.5)*8,
+                vy: (Math.random()-0.5)*8,
+                life: 20,
+                color
+            });
+        }
+    }
+
+    function updateParticles() {
+        particles.forEach((p, i) => {
+            p.x += p.vx; p.y += p.vy; p.life--;
+            if(p.life <= 0) particles.splice(i, 1);
+        });
+        
+        texts.forEach((t, i) => {
+            t.y -= 1; t.life--;
+            if(t.life <= 0) texts.splice(i, 1);
+        });
+    }
+
+    function spawnFloatingText(x, y, txt, color) {
+        texts.push({ x, y, txt, color, life: 40 });
+    }
+
+    // --- DESENHO (DRAW) ---
+    function drawEntities() {
+        // Player (Sombra e Corpo)
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        ctx.beginPath(); ctx.arc(player.x, player.y + 10, player.radius, 0, Math.PI*2); ctx.fill();
+        
+        ctx.fillStyle = player.color;
+        ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI*2); ctx.fill();
+        // Olhos (Indicador de direção)
+        /*
+        const eyeX = player.x + (player.lastDirX * 8);
+        const eyeY = player.y + (player.lastDirY * 8);
+        ctx.fillStyle = "white";
+        ctx.beginPath(); ctx.arc(eyeX, eyeY, 4, 0, Math.PI*2); ctx.fill();
+        */
+
+        // Inimigos
+        enemies.forEach(e => {
+            ctx.fillStyle = e.color;
+            ctx.beginPath(); 
+            // Desenha quadrado para diferenciar do player
+            ctx.rect(e.x - e.size, e.y - e.size, e.size*2, e.size*2);
+            ctx.fill();
+            
+            // Barra HP Inimigo
+            ctx.fillStyle = "red";
+            ctx.fillRect(e.x - e.size, e.y - e.size - 8, e.size*2, 4);
+            ctx.fillStyle = "#00b894";
+            ctx.fillRect(e.x - e.size, e.y - e.size - 8, (e.size*2) * (e.hp/e.maxHp), 4);
+        });
+
+        // Projéteis
+        projectiles.forEach(p => {
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2); ctx.fill();
+        });
+
+        // Partículas
+        particles.forEach(p => {
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, 4, 4);
+        });
+
+        // Textos
+        ctx.font = "bold 16px Arial";
+        ctx.textAlign = "center";
+        texts.forEach(t => {
+            ctx.fillStyle = t.color;
+            ctx.fillText(t.txt, t.x, t.y);
+        });
+    }
+
+    function updateHUD() {
+        const hpPct = (player.hp / player.maxHp) * 100;
+        const mpPct = (player.mp / player.maxMp) * 100;
+        document.getElementById('hp-fill').style.width = `${Math.max(0, hpPct)}%`;
+        document.getElementById('mp-fill').style.width = `${Math.max(0, mpPct)}%`;
+        document.getElementById('score-box').innerText = `NVL ${player.level}`;
+    }
+
+</script>
+</body>
+  </html>
+  
